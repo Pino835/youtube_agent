@@ -17,3 +17,6 @@ salidas/
 __pycache__/
 *.pyc
 *.egg-info/
+
+# Pie de descripcion personal (redes, specs)
+pie_descripcion.txt

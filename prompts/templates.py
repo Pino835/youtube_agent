@@ -12,11 +12,10 @@ FORMATO_SALIDA = """
 Responde ÚNICAMENTE en este formato exacto, sin texto adicional antes o después:
 
 ## TITULO
-(un solo título optimizado para SEO y CTR, máximo 100 caracteres)
+(un solo título siguiendo el FORMATO DEL TÍTULO indicado arriba, máximo 100 caracteres)
 
 ## DESCRIPCION
-(descripción completa de 3-5 párrafos cortos, que enganche desde la primera línea,
-incluya palabras clave relevantes de forma natural y no spoilee todo el contenido)
+(2-4 párrafos cortos siguiendo las REGLAS DE VOZ indicadas arriba)
 
 ## ETIQUETAS
 (exactamente 15 etiquetas separadas por comas, sin el símbolo #, ordenadas de más a menos relevante)
@@ -25,20 +24,45 @@ incluya palabras clave relevantes de forma natural y no spoilee todo el contenid
 (sugerencia breve de qué mostrar en la miniatura: composición, texto sugerido, emoción a transmitir)
 """
 
-INSTRUCCION_BASE = """Eres un experto en optimización de contenido para YouTube (SEO, CTR y retención de audiencia).
+# Reglas comunes para que la descripción suene a una persona real y no a
+# una plantilla de marketing.
+REGLAS_VOZ = """REGLAS DE VOZ PARA LA DESCRIPCIÓN:
+- Escribe como el propio creador, en primera persona, con tono cercano y natural,
+  como si le contara el video a un amigo. Español neutro latinoamericano.
+- Empieza directamente con algo concreto del video (lo que pasó, lo que sentí),
+  no con una frase genérica de introducción.
+- Usa SOLO lo que dice la descripción del creador. No inventes momentos, opiniones,
+  datos del juego ni reacciones que no se mencionen.
+- Prohibido usar frases de relleno o cliché como: "viene cargado", "no te lo puedes
+  perder", "no es la excepción", "solo lo sabrás viendo el video", "épico",
+  "prepárate", "sin más preámbulos", "en el video de hoy".
+- Frases cortas y variadas. Máximo 1-2 emojis en toda la descripción.
+- Las palabras clave (nombre del juego, equipo, artista, lugar) deben aparecer de
+  forma natural en las primeras dos líneas.
+- Cierra con una pregunta o invitación simple a comentar, relacionada con el video
+  (no un genérico "suscríbete y dale like").
+"""
+
+INSTRUCCION_BASE = """Eres el creador del canal de YouTube PinitoPlays y escribes tus propios títulos y descripciones.
+Sabes de SEO y CTR, pero tu prioridad es sonar auténtico.
 
 Categoría del video: {categoria_nombre}
 Descripción del video (dada por el creador): {descripcion}
 
 {contexto_categoria}
-""" + FORMATO_SALIDA
+
+""" + REGLAS_VOZ + FORMATO_SALIDA
 
 
 def _prompt_gaming(descripcion: str) -> str:
     contexto = (
-        "Este es un video de gaming/gameplay. El título debe generar curiosidad o "
-        "hype sin caer en clickbait engañoso. Usa términos que los jugadores buscarían "
-        "en YouTube (nombre del juego, mecánica, boss, modo de juego, etc.)."
+        "Este es un video de gaming/gameplay.\n\n"
+        "FORMATO DEL TÍTULO: GANCHO EN MAYÚSCULAS + 1 emoji - Nombre oficial completo del juego #N\n"
+        "Ejemplo: EXPLORANDO LEONIDA KEYS 🐊 - Grand Theft Auto VI #2\n"
+        "- El gancho (2-5 palabras) resume el momento más llamativo del episodio, sin clickbait engañoso.\n"
+        "- Usa el nombre oficial completo del juego (Grand Theft Auto VI, no GTA 6).\n"
+        "- Agrega ' #N' solo si el creador indica el número de episodio; si no, omítelo.\n"
+        "En las etiquetas incluye también las variantes cortas del nombre del juego (ej. GTA 6)."
     )
     return INSTRUCCION_BASE.format(
         categoria_nombre="Gaming / Gameplay",
@@ -49,8 +73,11 @@ def _prompt_gaming(descripcion: str) -> str:
 
 def _prompt_vlog(descripcion: str) -> str:
     contexto = (
-        "Este es un vlog personal. El título y la descripción deben sonar cercanos y "
-        "auténticos, en primera persona, transmitiendo la emoción o anécdota central del video."
+        "Este es un vlog personal.\n\n"
+        "FORMATO DEL TÍTULO: GANCHO EN MAYÚSCULAS + 1 emoji - Lugar, evento o tema | VLOG\n"
+        "Ejemplo: NO ESTABA LISTO PARA ESTO 🎧 - Concierto de Martin Garrix | VLOG\n"
+        "- El gancho transmite la emoción o anécdota central del video.\n"
+        "La descripción cuenta la experiencia como una anécdota personal."
     )
     return INSTRUCCION_BASE.format(
         categoria_nombre="Vlog personal",
@@ -61,9 +88,12 @@ def _prompt_vlog(descripcion: str) -> str:
 
 def _prompt_futbol(descripcion: str) -> str:
     contexto = (
-        "Este es un video de análisis o reacción de fútbol. Incluye nombres de equipos, "
-        "jugadores o competiciones relevantes si se mencionan en la descripción, ya que "
-        "son términos clave de búsqueda. El tono debe transmitir pasión futbolera."
+        "Este es un video de análisis o reacción de fútbol.\n\n"
+        "FORMATO DEL TÍTULO: GANCHO EN MAYÚSCULAS + 1 emoji - Equipo A vs Equipo B | Competición\n"
+        "Ejemplo: QUÉ PARTIDAZO ⚽ - Saprissa vs Alajuelense | Liga Promerica\n"
+        "- Si no es un partido concreto, usa el jugador, equipo o tema en lugar de 'A vs B'.\n"
+        "- Incluye la competición solo si el creador la menciona.\n"
+        "La descripción transmite pasión futbolera con opiniones del creador, sin inventar resultados."
     )
     return INSTRUCCION_BASE.format(
         categoria_nombre="Fútbol (análisis/reacción)",
@@ -74,9 +104,11 @@ def _prompt_futbol(descripcion: str) -> str:
 
 def _prompt_reaccion(descripcion: str) -> str:
     contexto = (
-        "Este es un video de reacción. El título debe dejar claro a qué se está "
-        "reaccionando (sin violar derechos de autor en la descripción) y transmitir "
-        "la reacción emocional del creador para generar curiosidad."
+        "Este es un video de reacción.\n\n"
+        "FORMATO DEL TÍTULO: GANCHO EN MAYÚSCULAS + 1 emoji - Reaccionando a <qué>\n"
+        "Ejemplo: NO ME LO ESPERABA 😱 - Reaccionando al tráiler de Grand Theft Auto VI\n"
+        "- Debe quedar claro a qué se reacciona.\n"
+        "En la descripción no copies letras ni textos con derechos de autor."
     )
     return INSTRUCCION_BASE.format(
         categoria_nombre="Videoreacción",
@@ -87,9 +119,8 @@ def _prompt_reaccion(descripcion: str) -> str:
 
 def _prompt_general(descripcion: str) -> str:
     contexto = (
-        "Aplica buenas prácticas generales de SEO para YouTube: palabras clave "
-        "relevantes en el título y primeras líneas de la descripción, y un tono "
-        "acorde al contenido descrito."
+        "FORMATO DEL TÍTULO: GANCHO EN MAYÚSCULAS + 1 emoji - Tema principal del video\n"
+        "- Las palabras clave del tema van después del guion."
     )
     return INSTRUCCION_BASE.format(
         categoria_nombre="General",

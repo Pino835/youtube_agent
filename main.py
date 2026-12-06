@@ -121,6 +121,8 @@ def main() -> None:
         consola.print("[yellow]Subida cancelada. Puedes subir el video manualmente cuando quieras.[/yellow]")
         return
 
+    uploader.validar_metadatos(metadatos.titulo, metadatos.descripcion, metadatos.etiquetas)
+
     ruta_video = pedir_ruta_existente("Ruta del archivo de video a subir")
 
     config.validar_configuracion_youtube()
@@ -131,6 +133,7 @@ def main() -> None:
         titulo=metadatos.titulo,
         descripcion=metadatos.descripcion,
         etiquetas=metadatos.etiquetas,
+        categoria=categoria,
     )
 
     url_video = f"https://youtu.be/{video_id}"
@@ -147,9 +150,17 @@ def main() -> None:
         permitir_vacio=True,
     )
     if ruta_miniatura:
-        with consola.status("[bold green]Subiendo miniatura..."):
-            uploader.subir_miniatura(video_id, ruta_miniatura)
-        consola.print("[green]Miniatura subida correctamente.[/green]")
+        try:
+            with consola.status("[bold green]Subiendo miniatura..."):
+                uploader.subir_miniatura(video_id, ruta_miniatura)
+        except (ErrorSubidaYouTube, ErrorArchivoNoEncontrado) as error:
+            # El video ya está subido: no terminar con error ni sugerir resubirlo.
+            consola.print(
+                f"[yellow]La miniatura falló, pero el video SÍ está subido ({url_video}).\n"
+                f"Puedes ponerla a mano en YouTube Studio.\nDetalle: {error}[/yellow]"
+            )
+        else:
+            consola.print("[green]Miniatura subida correctamente.[/green]")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ aparte (QThread) para no congelar la ventana durante llamadas largas
 (la subida de un video de varios GB puede tardar horas).
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -62,6 +63,9 @@ class HiloGeneracion(QThread):
         except ErrorGeneracionIA as error:
             self.error.emit(str(error))
             return
+        except Exception as error:  # noqa: BLE001 - sin consola (pythonw), hay que mostrarlo
+            self.error.emit(f"Error inesperado ({type(error).__name__}): {error}")
+            return
         self.exito.emit(metadatos)
 
 
@@ -72,6 +76,7 @@ class HiloSubida(QThread):
     reintento = Signal(str)
     video_subido = Signal(str)
     exito = Signal(str)
+    miniatura_fallida = Signal(str, str)  # (url_video, mensaje)
     error = Signal(str)
 
     def __init__(
@@ -81,8 +86,10 @@ class HiloSubida(QThread):
         descripcion: str,
         etiquetas: list[str],
         ruta_miniatura: Path | None,
+        categoria: str,
     ):
         super().__init__()
+        self._categoria = categoria
         self._ruta_video = ruta_video
         self._titulo = titulo
         self._descripcion = descripcion
@@ -96,19 +103,30 @@ class HiloSubida(QThread):
                 titulo=self._titulo,
                 descripcion=self._descripcion,
                 etiquetas=self._etiquetas,
+                categoria=self._categoria,
                 on_progreso=lambda subido, total: self.progreso.emit(subido / (1024**3), total / (1024**3)),
                 on_reintento=lambda mensaje: self.reintento.emit(mensaje),
             )
-            self.video_subido.emit(video_id)
-
-            if self._ruta_miniatura is not None:
-                uploader.subir_miniatura(video_id, self._ruta_miniatura)
-
         except (ErrorConfiguracion, ErrorSubidaYouTube, ErrorArchivoNoEncontrado) as error:
             self.error.emit(str(error))
             return
+        except Exception as error:  # noqa: BLE001 - sin consola (pythonw), hay que mostrarlo
+            self.error.emit(f"Error inesperado ({type(error).__name__}): {error}")
+            return
 
-        self.exito.emit(f"https://youtu.be/{video_id}")
+        self.video_subido.emit(video_id)
+        url_video = f"https://youtu.be/{video_id}"
+
+        # El video ya está en YouTube: un fallo aquí no debe reportarse como
+        # fallo de la subida (reintentar duplicaría el video).
+        if self._ruta_miniatura is not None:
+            try:
+                uploader.subir_miniatura(video_id, self._ruta_miniatura)
+            except Exception as error:  # noqa: BLE001
+                self.miniatura_fallida.emit(url_video, str(error))
+                return
+
+        self.exito.emit(url_video)
 
 
 class VentanaPrincipal(QMainWindow):
@@ -120,6 +138,7 @@ class VentanaPrincipal(QMainWindow):
         self._metadatos: MetadatosVideo | None = None
         self._ruta_video: Path | None = None
         self._ruta_miniatura: Path | None = None
+        self._categoria: str = "general"
         self._hilo_generacion: HiloGeneracion | None = None
         self._hilo_subida: HiloSubida | None = None
 
@@ -252,6 +271,7 @@ class VentanaPrincipal(QMainWindow):
             return
 
         categoria = self.combo_categoria.currentData()
+        self._categoria = categoria
 
         self.boton_generar.setEnabled(False)
         self.etiqueta_estado_generacion.setText("Generando con Claude...")
@@ -299,8 +319,19 @@ class VentanaPrincipal(QMainWindow):
         descripcion = self.campo_descripcion_generada.toPlainText().strip()
         etiquetas = [e.strip() for e in self.campo_etiquetas.text().split(",") if e.strip()]
 
-        if not titulo:
-            QMessageBox.warning(self, "Falta el título", "El título no puede estar vacío.")
+        try:
+            problemas = uploader.problemas_metadatos(
+                titulo, descripcion, etiquetas, self._ruta_miniatura
+            )
+        except ErrorConfiguracion as error:
+            QMessageBox.critical(self, "Error de configuración", str(error))
+            return
+        if problemas:
+            QMessageBox.warning(
+                self,
+                "Revisa antes de subir",
+                "YouTube rechazaría esto:\n\n- " + "\n- ".join(problemas),
+            )
             return
 
         self._metadatos.titulo = titulo
@@ -323,11 +354,13 @@ class VentanaPrincipal(QMainWindow):
             descripcion=descripcion,
             etiquetas=etiquetas,
             ruta_miniatura=self._ruta_miniatura,
+            categoria=self._categoria,
         )
         self._hilo_subida.progreso.connect(self._on_progreso_subida)
         self._hilo_subida.reintento.connect(self._on_reintento_subida)
         self._hilo_subida.video_subido.connect(self._on_video_subido)
         self._hilo_subida.exito.connect(self._on_subida_exitosa)
+        self._hilo_subida.miniatura_fallida.connect(self._on_miniatura_fallida)
         self._hilo_subida.error.connect(self._on_subida_fallida)
         self._hilo_subida.start()
 
@@ -356,6 +389,41 @@ class VentanaPrincipal(QMainWindow):
             "Subida completada",
             f"El video se subió como privado.\n\nURL: {url_video}",
         )
+
+    def _on_miniatura_fallida(self, url_video: str, mensaje: str) -> None:
+        self.boton_subir.setEnabled(True)
+        self.barra_progreso.setValue(100)
+        self.etiqueta_estado_subida.setText(
+            f"Video subido: {url_video} (la miniatura falló)"
+        )
+        QMessageBox.warning(
+            self,
+            "Video subido, miniatura no",
+            f"El video SÍ se subió como privado. No lo vuelvas a subir.\n\n"
+            f"URL: {url_video}\n\n"
+            f"La miniatura falló; puedes ponerla a mano en YouTube Studio.\n\n"
+            f"Detalle: {mensaje}",
+        )
+
+    def closeEvent(self, evento) -> None:
+        """Pide confirmación si hay una subida en curso, porque no se puede retomar."""
+        if self._hilo_subida is not None and self._hilo_subida.isRunning():
+            respuesta = QMessageBox.question(
+                self,
+                "Subida en curso",
+                "Hay un video subiéndose. Si cierras ahora, la subida se pierde "
+                "y tendrás que empezarla de nuevo desde cero.\n\n¿Cerrar de todos modos?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if respuesta != QMessageBox.StandardButton.Yes:
+                evento.ignore()
+                return
+            # El hilo de subida no se puede detener a mitad de un fragmento;
+            # salir del proceso directamente evita que Qt aborte al destruirlo.
+            evento.accept()
+            os._exit(0)
+        evento.accept()
 
     def _on_subida_fallida(self, mensaje: str) -> None:
         self.boton_subir.setEnabled(True)

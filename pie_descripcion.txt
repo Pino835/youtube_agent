@@ -1,0 +1,15 @@
+// Este texto se añade al final de CADA descripción, antes de los hashtags.
+// Las líneas que empiezan con // son comentarios y no se publican.
+// Borra las // de las líneas que quieras usar y completa tus datos.
+//
+// 🎮 PinitoPlays
+// Gracias por ver, nos vemos en el próximo video.
+//
+// 💻 Mi PC:
+// CPU:
+// GPU:
+// RAM:
+//
+// 📱 Sígueme:
+// Instagram:
+// TikTok:

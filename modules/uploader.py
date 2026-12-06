@@ -4,13 +4,15 @@ OAuth 2.0 (flujo de aplicación instalada).
 """
 
 import http.client
+import mimetypes
 import socket
+import ssl
 import time
 from pathlib import Path
 from typing import Callable, Optional
 
 import google.auth.transport.requests
-from google.auth.exceptions import RefreshError
+from google.auth.exceptions import RefreshError, TransportError
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
@@ -42,11 +44,6 @@ CallbackReintento = Callable[[str], None]
 # de varios GB, donde la subida puede tardar bastante).
 TAMANO_FRAGMENTO_BYTES = 8 * 1024 * 1024
 
-# Categoría numérica genérica de YouTube ("22" = People & Blogs).
-# YouTube exige un id de categoría válido; este sirve como valor por defecto
-# razonable para todas las categorías de contenido del proyecto.
-CATEGORIA_YOUTUBE_POR_DEFECTO = "22"
-
 # Errores transitorios de red: en subidas de varios GB es normal que la
 # conexión se corte a mitad de camino (wifi, ISP, etc.). La subida es
 # resumible, así que reintentar el fragmento que falló es más barato que
@@ -55,6 +52,7 @@ ERRORES_RED_REINTENTABLES = (
     ConnectionError,
     ConnectionResetError,
     TimeoutError,
+    ssl.SSLError,
     socket.timeout,
     http.client.IncompleteRead,
     http.client.BadStatusLine,
@@ -81,6 +79,10 @@ def _obtener_credenciales() -> Credentials:
                 credenciales.refresh(google.auth.transport.requests.Request())
             except RefreshError:
                 credenciales = None
+            except TransportError as error:
+                raise ErrorSubidaYouTube(
+                    f"No se pudo conectar con Google para renovar la sesión: {error}"
+                ) from error
 
         if not credenciales:
             ruta_secrets = config.DIR_RAIZ / config.YOUTUBE_CLIENT_SECRETS_FILE
@@ -104,12 +106,111 @@ def _construir_servicio():
     )
 
 
+def leer_pie_descripcion() -> str:
+    """Lee el texto fijo que se añade al final de cada descripción.
+
+    Viene de config.RUTA_PIE_DESCRIPCION. Las líneas que empiezan con '//'
+    son comentarios y se ignoran. Si el archivo no existe, devuelve "".
+    """
+    ruta = config.RUTA_PIE_DESCRIPCION
+    if not ruta.exists():
+        return ""
+    try:
+        lineas = ruta.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        raise ErrorConfiguracion(f"No se pudo leer '{ruta.name}': {error}") from error
+    return "\n".join(l for l in lineas if not l.lstrip().startswith("//")).strip()
+
+
+def construir_descripcion_final(descripcion: str, etiquetas: list[str]) -> str:
+    """Devuelve la descripción tal como se publica: texto + pie fijo + hashtags."""
+    partes = [descripcion.strip()]
+    pie = leer_pie_descripcion()
+    if pie:
+        partes.append(pie)
+    hashtags = " ".join(f"#{tag.replace(' ', '')}" for tag in etiquetas)
+    if hashtags:
+        partes.append(hashtags)
+    return "\n\n".join(partes)
+
+
+def _largo_etiquetas(etiquetas: list[str]) -> int:
+    """Largo de las etiquetas como lo cuenta YouTube: comas entre ellas y
+    comillas alrededor de las que tienen espacios."""
+    total = sum(len(e) + (2 if " " in e else 0) for e in etiquetas)
+    return total + max(len(etiquetas) - 1, 0)
+
+
+def problemas_metadatos(
+    titulo: str,
+    descripcion: str,
+    etiquetas: list[str],
+    ruta_miniatura: Optional[Path] = None,
+) -> list[str]:
+    """Revisa los límites de YouTube y devuelve la lista de problemas (vacía si todo está bien).
+
+    La descripción se mide ya con el pie fijo y los hashtags incluidos.
+    """
+    problemas = []
+
+    if not titulo.strip():
+        problemas.append("El título está vacío.")
+    elif len(titulo) > config.MAX_CARACTERES_TITULO:
+        problemas.append(
+            f"El título tiene {len(titulo)} caracteres (máximo {config.MAX_CARACTERES_TITULO})."
+        )
+
+    descripcion_final = construir_descripcion_final(descripcion, etiquetas)
+    bytes_descripcion = len(descripcion_final.encode("utf-8"))
+    if bytes_descripcion > config.MAX_BYTES_DESCRIPCION:
+        problemas.append(
+            f"La descripción final (con pie y hashtags) ocupa {bytes_descripcion} bytes "
+            f"(máximo {config.MAX_BYTES_DESCRIPCION}). Acórtala o quita etiquetas."
+        )
+
+    for campo, texto in (("El título", titulo), ("La descripción", descripcion_final)):
+        if "<" in texto or ">" in texto:
+            problemas.append(f"{campo} contiene '<' o '>', que YouTube no permite.")
+
+    largo_tags = _largo_etiquetas(etiquetas)
+    if largo_tags > config.MAX_CARACTERES_ETIQUETAS:
+        problemas.append(
+            f"Las etiquetas suman {largo_tags} caracteres "
+            f"(máximo {config.MAX_CARACTERES_ETIQUETAS}). Quita o acorta algunas."
+        )
+
+    if ruta_miniatura is not None and ruta_miniatura.exists():
+        peso = ruta_miniatura.stat().st_size
+        if peso > config.MAX_BYTES_MINIATURA:
+            problemas.append(
+                f"La miniatura pesa {peso / (1024 * 1024):.1f} MB "
+                f"(máximo {config.MAX_BYTES_MINIATURA // (1024 * 1024)} MB)."
+            )
+
+    return problemas
+
+
+def validar_metadatos(
+    titulo: str,
+    descripcion: str,
+    etiquetas: list[str],
+    ruta_miniatura: Optional[Path] = None,
+) -> None:
+    """Lanza ErrorSubidaYouTube con todos los problemas si algo supera los límites."""
+    problemas = problemas_metadatos(titulo, descripcion, etiquetas, ruta_miniatura)
+    if problemas:
+        raise ErrorSubidaYouTube(
+            "Hay que corregir esto antes de subir:\n- " + "\n- ".join(problemas)
+        )
+
+
 def subir_video(
     ruta_video: Path,
     titulo: str,
     descripcion: str,
     etiquetas: list[str],
     privacidad: str = config.PRIVACIDAD_POR_DEFECTO,
+    categoria: str = "general",
     on_progreso: Optional[CallbackProgreso] = None,
     on_reintento: Optional[CallbackReintento] = None,
 ) -> str:
@@ -126,15 +227,17 @@ def subir_video(
     if not ruta_video.exists():
         raise ErrorArchivoNoEncontrado(f"No se encontró el archivo de video en '{ruta_video}'.")
 
-    hashtags = " ".join(f"#{tag.replace(' ', '')}" for tag in etiquetas)
-    descripcion_con_hashtags = f"{descripcion}\n\n{hashtags}"
+    validar_metadatos(titulo, descripcion, etiquetas)
+    descripcion_con_hashtags = construir_descripcion_final(descripcion, etiquetas)
 
     cuerpo_peticion = {
         "snippet": {
             "title": titulo,
             "description": descripcion_con_hashtags,
             "tags": etiquetas,
-            "categoryId": CATEGORIA_YOUTUBE_POR_DEFECTO,
+            "categoryId": config.CATEGORIAS_YOUTUBE.get(
+                categoria, config.CATEGORIA_YOUTUBE_POR_DEFECTO
+            ),
         },
         "status": {
             "privacyStatus": privacidad,
@@ -165,6 +268,8 @@ def subir_video(
         raise ErrorSubidaYouTube(
             f"Error de la YouTube Data API ({error.resp.status}): {error}"
         ) from error
+    except (OSError, TransportError, http.client.HTTPException) as error:
+        raise ErrorSubidaYouTube(f"Error de red durante la subida: {error}") from error
 
     return respuesta["id"]
 
@@ -292,7 +397,18 @@ def subir_miniatura(video_id: str, ruta_miniatura: Path) -> None:
             f"No se encontró la imagen de miniatura en '{ruta_miniatura}'."
         )
 
-    media = MediaFileUpload(str(ruta_miniatura), mimetype="image/jpeg")
+    if ruta_miniatura.stat().st_size > config.MAX_BYTES_MINIATURA:
+        raise ErrorSubidaYouTube(
+            f"La miniatura pesa más de {config.MAX_BYTES_MINIATURA // (1024 * 1024)} MB, "
+            "el máximo que acepta YouTube."
+        )
+
+    tipo_mime, _ = mimetypes.guess_type(ruta_miniatura.name)
+    if tipo_mime not in ("image/jpeg", "image/png"):
+        raise ErrorSubidaYouTube(
+            f"Formato de miniatura no soportado ('{ruta_miniatura.suffix}'). Usa JPG o PNG."
+        )
+    media = MediaFileUpload(str(ruta_miniatura), mimetype=tipo_mime)
 
     try:
         servicio = _construir_servicio()
@@ -303,3 +419,5 @@ def subir_miniatura(video_id: str, ruta_miniatura: Path) -> None:
             "Nota: subir miniaturas personalizadas requiere tener la verificación "
             "de teléfono habilitada en YouTube (Configuración del canal → Función avanzada)."
         ) from error
+    except (OSError, TransportError, http.client.HTTPException) as error:
+        raise ErrorSubidaYouTube(f"Error de red al subir la miniatura: {error}") from error

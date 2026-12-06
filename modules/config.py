@@ -40,7 +40,27 @@ CATEGORIAS = {
     "general": "Cualquier otro tipo de contenido",
 }
 
+# Id de categoría de YouTube (snippet.categoryId) para cada categoría del
+# proyecto. Ayuda a que YouTube clasifique y recomiende bien cada video.
+CATEGORIAS_YOUTUBE = {
+    "gaming": "20",    # Gaming
+    "vlog": "22",      # People & Blogs
+    "futbol": "17",    # Sports
+    "reaccion": "24",  # Entertainment
+    "general": "22",   # People & Blogs
+}
+CATEGORIA_YOUTUBE_POR_DEFECTO = "22"
+
 CANTIDAD_ETIQUETAS = 15
+
+# Texto fijo (redes, specs, etc.) que se añade al final de cada descripción.
+RUTA_PIE_DESCRIPCION = DIR_RAIZ / "pie_descripcion.txt"
+
+# --- Límites de YouTube (documentación de la Data API, videos.insert) ---
+MAX_CARACTERES_TITULO = 100
+MAX_BYTES_DESCRIPCION = 5000
+MAX_CARACTERES_ETIQUETAS = 500
+MAX_BYTES_MINIATURA = 2 * 1024 * 1024
 
 
 def validar_configuracion_ia() -> None:

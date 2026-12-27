@@ -179,13 +179,8 @@ def problemas_metadatos(
             f"(máximo {config.MAX_CARACTERES_ETIQUETAS}). Quita o acorta algunas."
         )
 
-    if ruta_miniatura is not None and ruta_miniatura.exists():
-        peso = ruta_miniatura.stat().st_size
-        if peso > config.MAX_BYTES_MINIATURA:
-            problemas.append(
-                f"La miniatura pesa {peso / (1024 * 1024):.1f} MB "
-                f"(máximo {config.MAX_BYTES_MINIATURA // (1024 * 1024)} MB)."
-            )
+    # El peso de la miniatura no se revisa aquí: si pasa de 2 MB,
+    # subir_miniatura la comprime automáticamente (comprimir_miniatura).
 
     return problemas
 
@@ -385,6 +380,52 @@ def _bucle_subida(
     return respuesta
 
 
+def comprimir_miniatura(ruta_miniatura: Path) -> Path:
+    """Crea una copia JPG de la miniatura que pese menos del límite de YouTube.
+
+    Si es más grande que 1280x720 la reduce a ese tamaño (el recomendado por
+    YouTube) y baja la calidad JPG poco a poco hasta que quepa. La copia se
+    guarda en salidas/ y el archivo original no se modifica.
+    """
+    # Import local: QImage no necesita una ventana abierta y así la
+    # interfaz de terminal no carga Qt si no hay que comprimir nada.
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+    from PySide6.QtGui import QImage
+
+    imagen = QImage(str(ruta_miniatura))
+    if imagen.isNull():
+        raise ErrorSubidaYouTube(f"No se pudo abrir la miniatura '{ruta_miniatura.name}'.")
+
+    if imagen.width() > 1280 or imagen.height() > 720:
+        imagen = imagen.scaled(
+            1280, 720, Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    # JPG no tiene transparencia: se aplana sobre fondo opaco.
+    imagen = imagen.convertToFormat(QImage.Format.Format_RGB32)
+
+    for calidad in (95, 90, 85, 80, 75, 70, 60, 50):
+        datos = QByteArray()
+        buffer = QBuffer(datos)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        imagen.save(buffer, "JPG", calidad)
+        buffer.close()
+        if datos.size() <= config.MAX_BYTES_MINIATURA:
+            config.DIR_SALIDAS.mkdir(exist_ok=True)
+            ruta_salida = config.DIR_SALIDAS / f"{ruta_miniatura.stem}_youtube.jpg"
+            try:
+                ruta_salida.write_bytes(bytes(datos))
+            except OSError as error:
+                raise ErrorSubidaYouTube(
+                    f"No se pudo guardar la miniatura comprimida: {error}"
+                ) from error
+            return ruta_salida
+
+    raise ErrorSubidaYouTube(
+        "No se pudo reducir la miniatura por debajo de 2 MB. Prueba exportarla como JPG."
+    )
+
+
 def subir_miniatura(video_id: str, ruta_miniatura: Path) -> None:
     """Sube una imagen como miniatura personalizada de un video ya subido.
 
@@ -398,10 +439,7 @@ def subir_miniatura(video_id: str, ruta_miniatura: Path) -> None:
         )
 
     if ruta_miniatura.stat().st_size > config.MAX_BYTES_MINIATURA:
-        raise ErrorSubidaYouTube(
-            f"La miniatura pesa más de {config.MAX_BYTES_MINIATURA // (1024 * 1024)} MB, "
-            "el máximo que acepta YouTube."
-        )
+        ruta_miniatura = comprimir_miniatura(ruta_miniatura)
 
     tipo_mime, _ = mimetypes.guess_type(ruta_miniatura.name)
     if tipo_mime not in ("image/jpeg", "image/png"):

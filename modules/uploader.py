@@ -5,6 +5,7 @@ OAuth 2.0 (flujo de aplicación instalada).
 
 import http.client
 import mimetypes
+import re
 import socket
 import ssl
 import time
@@ -122,13 +123,33 @@ def leer_pie_descripcion() -> str:
     return "\n".join(l for l in lineas if not l.lstrip().startswith("//")).strip()
 
 
+def construir_hashtags(etiquetas: list[str]) -> list[str]:
+    """Convierte las etiquetas más relevantes en pocos hashtags cortos y limpios.
+
+    Quita espacios y puntuación (apóstrofos, guiones, etc.) que cortarían el
+    hashtag, descarta los muy largos o repetidos y se queda con
+    config.MAX_HASHTAGS (YouTube muestra solo los 3 primeros sobre el título).
+    """
+    hashtags: list[str] = []
+    vistos: set[str] = set()
+    for etiqueta in etiquetas:
+        limpio = re.sub(r"[\W_]", "", etiqueta)  # \W respeta letras con tilde
+        if not limpio or len(limpio) > config.MAX_LARGO_HASHTAG or limpio.lower() in vistos:
+            continue
+        vistos.add(limpio.lower())
+        hashtags.append(f"#{limpio}")
+        if len(hashtags) == config.MAX_HASHTAGS:
+            break
+    return hashtags
+
+
 def construir_descripcion_final(descripcion: str, etiquetas: list[str]) -> str:
     """Devuelve la descripción tal como se publica: texto + pie fijo + hashtags."""
     partes = [descripcion.strip()]
     pie = leer_pie_descripcion()
     if pie:
         partes.append(pie)
-    hashtags = " ".join(f"#{tag.replace(' ', '')}" for tag in etiquetas)
+    hashtags = " ".join(construir_hashtags(etiquetas))
     if hashtags:
         partes.append(hashtags)
     return "\n\n".join(partes)

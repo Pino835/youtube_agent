@@ -18,7 +18,9 @@ Responde ÚNICAMENTE en este formato exacto, sin texto adicional antes o despué
 (2-4 párrafos cortos siguiendo las REGLAS DE VOZ indicadas arriba)
 
 ## ETIQUETAS
-(exactamente 15 etiquetas separadas por comas, sin el símbolo #, ordenadas de más a menos relevante)
+(exactamente 15 etiquetas separadas por comas, sin el símbolo #, ordenadas de más a menos relevante.
+Las primeras 4 deben ser cortas (1-3 palabras) porque se usan como hashtags.
+NO incluyas años (2024, 2025, etc.) salvo que el creador los mencione.)
 
 ## MINIATURA
 (sugerencia breve de qué mostrar en la miniatura: composición, texto sugerido, emoción a transmitir)
@@ -28,7 +30,8 @@ Responde ÚNICAMENTE en este formato exacto, sin texto adicional antes o despué
 # una plantilla de marketing.
 REGLAS_VOZ = """REGLAS DE VOZ PARA LA DESCRIPCIÓN:
 - Escribe como el propio creador, en primera persona, con tono cercano y natural,
-  como si le contara el video a un amigo. Español neutro latinoamericano.
+  como si le contara el video a un amigo. Español neutro latinoamericano, tuteando
+  (tienes, cuéntame, tú); nunca voseo (tenés, contame, vos).
 - Empieza directamente con algo concreto del video (lo que pasó, lo que sentí),
   no con una frase genérica de introducción.
 - Usa SOLO lo que dice la descripción del creador. No inventes momentos, opiniones,
@@ -37,6 +40,8 @@ REGLAS_VOZ = """REGLAS DE VOZ PARA LA DESCRIPCIÓN:
   perder", "no es la excepción", "solo lo sabrás viendo el video", "épico",
   "prepárate", "sin más preámbulos", "en el video de hoy".
 - Frases cortas y variadas. Máximo 1-2 emojis en toda la descripción.
+- No repitas la misma palabra en una frase (mal: "un juego donde juego como...") ni
+  muletillas como "la verdad" o "bastante".
 - Las palabras clave (nombre del juego, equipo, artista, lugar) deben aparecer de
   forma natural en las primeras dos líneas.
 - Cierra con una pregunta o invitación simple a comentar, relacionada con el video
@@ -60,7 +65,10 @@ def _prompt_gaming(descripcion: str) -> str:
         "FORMATO DEL TÍTULO: GANCHO EN MAYÚSCULAS + 1 emoji - Nombre oficial completo del juego #N\n"
         "Ejemplo: EXPLORANDO LEONIDA KEYS 🐊 - Grand Theft Auto VI #2\n"
         "- El gancho (2-5 palabras) resume el momento más llamativo del episodio, sin clickbait engañoso.\n"
-        "- Usa el nombre oficial completo del juego (Grand Theft Auto VI, no GTA 6).\n"
+        "- Usa el nombre oficial completo del juego con su escritura oficial, no todo en "
+        "mayúsculas (Grand Theft Auto VI, no GTA 6; Dispatch, no DISPATCH).\n"
+        "- Si el creador menciona un capítulo del juego, va dentro del nombre "
+        "(Poppy Playtime Chapter 3). Nunca escribas 'Chapter #N'.\n"
         "- Agrega ' #N' solo si el creador indica el número de episodio; si no, omítelo.\n"
         "En las etiquetas incluye también las variantes cortas del nombre del juego (ej. GTA 6)."
     )

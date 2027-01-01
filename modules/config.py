@@ -56,6 +56,11 @@ CANTIDAD_ETIQUETAS = 15
 # Texto fijo (redes, specs, etc.) que se añade al final de cada descripción.
 RUTA_PIE_DESCRIPCION = DIR_RAIZ / "pie_descripcion.txt"
 
+# Hashtags al final de la descripción: pocos y cortos (las 15 etiquetas
+# completas se siguen enviando como tags internos).
+MAX_HASHTAGS = 4
+MAX_LARGO_HASHTAG = 25
+
 # --- Límites de YouTube (documentación de la Data API, videos.insert) ---
 MAX_CARACTERES_TITULO = 100
 MAX_BYTES_DESCRIPCION = 5000
